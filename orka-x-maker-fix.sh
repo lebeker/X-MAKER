@@ -199,6 +199,10 @@ echo ";End of Gcode" >> "$TMP_BODY"
 
 cat "$TMP_HEADER" "$TMP_BODY" > "$TMP_OUT"
 
+# Orca's thin first raft support is replaced with the wide X-MAKER base hatch.
+# Unsupported first-layer layouts fail clearly instead of producing guessed moves.
+python3 "$SCRIPT_DIR/xmaker_raft.py" "$TMP_OUT"
+
 # X-MAKER краще читає CRLF.
 perl -pe 's/\r?\n/\r\n/g' "$TMP_OUT" > "$OUT"
 

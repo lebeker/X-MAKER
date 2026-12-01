@@ -1,0 +1,48 @@
+# X-MAKER raft converter
+
+This project prepares OrcaSlicer G-code/Xcode for the AOSEED X-MAKER. The shell
+script wraps the print in the X-MAKER header and converts motion commands. The
+Python step replaces Orca's first two raft layers with a base patterned after
+the stock X-MAKER examples in this directory.
+
+## Use
+
+Python 3 and Bash are required. No Python packages are needed.
+
+```sh
+./orka-x-maker-fix.sh input.gcode output.xcode
+```
+
+The input can also be an existing `.xcode` file. The output ends with
+`;End of Gcode` and uses CRLF line endings. If Orca's first bed-contact layer
+does not contain a recognizable dense parallel support hatch, conversion
+stops with an error. Prints without an Orca raft are left unchanged by the
+Python step.
+
+## What changes
+
+The stock X-MAKER examples use approximately **0.266 mm of 1.75 mm filament
+per mm of path** at **Z 0.4 mm**, **10 mm/s** on the first raft layer. Their
+second raft layer uses approximately **0.0998 mm/mm** at **25 mm/s** with
+diagonal hatching. Orca's coin example had a thin **Z 0.2 mm** first support
+layer and a sparse horizontal second layer.
+
+`xmaker_raft.py` samples the existing first-layer footprint. It generates a
+wide hatch on the bed, a diagonal support hatch above it, shifts later layers
+up by the increase in first-layer height, and retains the later Orca interface
+and model toolpaths. It also delays full fan speed until after the second
+raft layer. The shell script preserves the later nozzle and bed temperature
+commands.
+
+These are **native-style** paths derived from the stock files, not a byte-for-
+byte copy of the X-PRINT slicer's geometry. Review the first two layers on
+the printer before letting a full print continue. Printer behavior has not
+been physically verified in this repository.
+
+## Verify the converter
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+The tests use the stock X-MAKER example and the earlier coin file as fixtures.
