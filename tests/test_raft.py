@@ -112,20 +112,39 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual(output, altered)
         self.assertIn("left unchanged", report)
 
-    def test_raft_uses_verified_50_degree_startup_and_keeps_later_bed_command(self):
+    def test_raft_preserves_orca_first_layer_and_later_bed_targets(self):
         altered = self.original.copy()
         for old, new in (("M140 S50", "M140 S60"),
                          ("M190 S50", "M190 S60")):
             altered[altered.index(old)] = new
         output, report = convert(altered)
         first = output.index(";LAYER_CHANGE")
-        self.assertIn("M140 S50", output[:first])
-        self.assertIn("M190 S50", output[:first])
-        self.assertNotIn("M190 S60", output[:first])
+        self.assertIn("M140 S60", output[:first])
+        self.assertIn("M190 S60", output[:first])
         source_first = altered.index(";LAYER_CHANGE")
         self.assertEqual([line for line in output[first:] if line.startswith("M140 ")],
                          [line for line in altered[source_first:] if line.startswith("M140 ")])
-        self.assertIn("50 C first-layer bed wait", report)
+        self.assertIn("Converted raft", report)
+
+    def test_orca_input_adds_bed_wait_from_selected_target(self):
+        source = self.original[self.original.index(";TYPE:Custom"):]
+        source = [line for line in source if line != "M190 S50"]
+        source[source.index("M140 S50")] = "M140 S58"
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "orca.gcode"
+            output_path = Path(directory) / "xmaker.xcode"
+            input_path.write_text("\n".join(source) + "\n")
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"),
+                            str(input_path), str(output_path)],
+                           check=True, capture_output=True, text=True)
+            lines = output_path.read_text().splitlines()
+            first = lines.index(";LAYER_CHANGE")
+            startup = lines[:first]
+            self.assertIn("M140 S58", startup)
+            self.assertIn("M190 S58", startup)
+            self.assertLess(startup.index("M140 S58"), startup.index("M190 S58"))
+            self.assertLess(startup.index("M190 S58"),
+                            startup.index("K1 X25 Y0 E18 F720"))
 
     def test_curved_nonparallel_raft_is_converted(self):
         source = (ROOT / "111.xcode").read_text().splitlines()

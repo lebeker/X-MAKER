@@ -20,8 +20,8 @@ The input can also be an existing `.xcode` file. The output ends with
 `;End of Gcode`, retains the `;LAYER_COUNT` marker expected by X-MAKER, and
 uses CRLF line endings. The raft converter copies every byte before the first
 layer from the shell converter's output, changing only the filament and volume
-estimates and the first-layer bed target/wait. This preserves the image, its
-unusual line ending, the other header fields, blank lines, and startup moves
+estimates. This preserves the image, its unusual line ending, the other header
+fields, blank lines, and startup moves
 without special cases. It keeps `T0`
 adjacent to the first body line. The converter builds the
 raft footprint from all extruded paths in Orca's first support layer, including
@@ -50,12 +50,10 @@ Raft replacement updates the filament and volume estimates in the Xcode header.
 The time estimate is inherited from Orca and may be inaccurate after the raft
 is replaced.
 
-For a PLA raft, the converter sets the startup `M140` and `M190` commands to
-50 °C, matching the coin file that moved and the bed target in the two stock
-X-MAKER examples. Orca's later bed command remains unchanged (55 °C in the
-coin profile). This overrides Orca's 60 °C first-layer bed target. It makes the
-startup wait reachable at the same target as the verified moving file; physical
-printing and adhesion still need printer validation.
+The converter preserves Orca's selected bed temperature. If a non-X-MAKER
+input has a startup `M140 S...` but no `M190`, the shell script adds an
+`M190 S...` wait with that same target before purge/extrusion. An existing
+`M190` is preserved. The raft conversion does not change either temperature.
 
 In both the earlier moving `c2.xcode` and the reported motionless `CCoin.xcode`,
 startup runs `G28`, heats the nozzle, then executes `M190 S60` before the purge

@@ -21,6 +21,10 @@ if [ ! -f "$IN" ]; then
     echo "Помилка: файл не знайдено: $IN"
     exit 1
 fi
+NATIVE_INPUT=0
+if head -n 1 "$IN" | tr -d '\r' | grep -q '^;Generated with IME3D Slicer\.$'; then
+    NATIVE_INPUT=1
+fi
 
 BASE="$(basename "$OUT" .xcode)"
 ID="$(date +%s)"
@@ -186,6 +190,41 @@ mv "${TMP_BODY}.squeezed" "$TMP_BODY"
 awk 'BEGIN { leading = 1 } leading && NF == 0 { next } { leading = 0; print }' \
     "$TMP_BODY" > "${TMP_BODY}.trimmed"
 mv "${TMP_BODY}.trimmed" "$TMP_BODY"
+
+# Orca can provide M140 without a blocking bed wait. Add M190 using the
+# temperature selected by Orca, before the first purge/extrusion move.
+# Existing X-MAKER files (including stock examples) keep their startup intact.
+if [ "$NATIVE_INPUT" -eq 0 ]; then
+    python3 - "$TMP_BODY" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+lines = path.read_text().splitlines()
+first_layer = next((i for i, line in enumerate(lines)
+                    if line == ";LAYER_CHANGE" or line.startswith(";LAYER:")),
+                   len(lines))
+startup = lines[:first_layer]
+if not any(re.match(r"^M190(?:\s|$)", line) for line in startup):
+    targets = []
+    for i, line in enumerate(startup):
+        match = re.fullmatch(r"M140 S(\d+(?:\.\d+)?)", line)
+        if match and float(match.group(1)) > 0:
+            targets.append((i, match.group(1)))
+    if not targets:
+        raise ValueError("Orca startup has no M140 bed target for M190")
+    position = max(i for i, line in enumerate(startup)
+                   if line.startswith(("M140 ", "M109 ", "G28")))
+    first_extrusion = next((i for i, line in enumerate(startup)
+                            if re.match(r"^(?:K1|G1)\s", line)
+                            and re.search(r"(?:^|\s)E-?\d", line)), first_layer)
+    if position >= first_extrusion:
+        raise ValueError("cannot place M190 before Orca's first extrusion")
+    lines.insert(position + 1, f"M190 S{targets[-1][1]}")
+    path.write_text("\n".join(lines) + "\n")
+PY
+fi
 
 if [ "$LAYER_COUNT" -gt 0 ] && ! grep -q '^;LAYER_COUNT:' "$TMP_BODY"; then
     awk -v lc="$LAYER_COUNT" '
