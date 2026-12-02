@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Replace an Orca raft's bed-contact hatch with an X-MAKER-style base.
+"""Replace a five-layer Orca raft with a four-layer X-MAKER-style raft.
 
-This deliberately accepts only a dense, parallel first-layer support hatch.
-Unknown toolpaths are left untouched instead of guessing at printable moves.
+Only dedicated raft layers are replaced. Mixed raft/model toolpaths are left
+untouched rather than deleting printable model geometry.
 No third-party Python packages are needed.
 """
 
@@ -32,7 +32,8 @@ class Segment:
 class Footprint:
     """Raster union of all extruded first-layer paths, including curved paths."""
 
-    def __init__(self, printed: list[Segment], cell: float = 0.2):
+    def __init__(self, printed: list[Segment], cell: float = 0.2,
+                 bead_radius: float = 0.3):
         if not printed:
             raise ValueError("first raft layer has no extrusion")
         points = [point for seg in printed for point in (seg.start, seg.end)]
@@ -44,6 +45,7 @@ class Footprint:
         if self.width * self.height > 1_000_000:
             raise ValueError("first raft footprint is too large to rasterize")
         self.bits = bytearray(self.width * self.height)
+        reach = math.ceil(bead_radius / cell) + 1
         for seg in printed:
             steps = max(1, math.ceil(seg.length / (cell / 2)))
             for step in range(steps + 1):
@@ -52,14 +54,14 @@ class Footprint:
                 y = seg.start[1] + (seg.end[1] - seg.start[1]) * t
                 ix = math.floor((x - self.x0) / cell)
                 iy = math.floor((y - self.y0) / cell)
-                for dy in range(-2, 3):
-                    for dx in range(-2, 3):
+                for dy in range(-reach, reach + 1):
+                    for dx in range(-reach, reach + 1):
                         gx, gy = ix + dx, iy + dy
                         if not (0 <= gx < self.width and 0 <= gy < self.height):
                             continue
                         cx = self.x0 + (gx + 0.5) * cell
                         cy = self.y0 + (gy + 0.5) * cell
-                        if math.hypot(cx - x, cy - y) <= 0.3:
+                        if math.hypot(cx - x, cy - y) <= bead_radius:
                             self.bits[gy * self.width + gx] = 1
         self.area = sum(self.bits) * cell * cell
         if self.area < 10:
@@ -202,12 +204,23 @@ def emit_strokes(out: list[str], strokes: list[Segment], *, z: float,
 def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
             extrusion_per_mm: float = 0.26608, feed: int = 600) -> tuple[list[str], str]:
     markers = [index for index, line in enumerate(lines) if LAYER.match(line)]
-    if len(markers) < 3:
-        return lines, "No Orca raft found; left unchanged"
+    if len(markers) < 6:
+        return lines, "No separate five-layer Orca raft found; left unchanged"
     first, second = markers[:2]
     first_block = lines[first:second]
-    if ";TYPE:Support" not in first_block:
-        return lines, "No Orca bed-contact support layer found; left unchanged"
+    raft_blocks = [lines[markers[i]:markers[i + 1]] for i in range(5)]
+    raft_types = {";TYPE:Support", ";TYPE:Support interface"}
+    if not any(line in raft_types for line in first_block) or any(
+        any(line.startswith(";TYPE:") and line not in raft_types for line in block)
+        for block in raft_blocks
+    ):
+        return lines, "First five layers are not a separate Orca raft; left unchanged"
+    model_start = markers[5]
+    model_end = markers[6] if len(markers) > 6 else len(lines)
+    model_block = lines[model_start:model_end]
+    if not any(line.startswith(";TYPE:") and line not in raft_types
+               for line in model_block):
+        return lines, "No model layer after the five-layer raft; left unchanged"
     layer_count = next((line for line in first_block
                         if line.startswith(";LAYER_COUNT:")), None)
     if layer_count is None:
@@ -216,7 +229,8 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     if old_z_text is None:
         raise ValueError("first raft layer has no Z marker")
     old_z = float(old_z_text)
-    if not (0.1 <= old_z < height):
+    keep_printed_base = math.isclose(old_z, height, abs_tol=0.01)
+    if not (0.1 <= old_z < height or keep_printed_base):
         raise ValueError(f"unexpected first raft height: {old_z} mm")
 
     # Include the startup moves to recover the correct absolute E position.
@@ -226,15 +240,18 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     first_printed = first_printed[len(start_printed):]
     if terminal_e is None or not first_printed:
         raise ValueError("first raft layer has no usable extrusion")
-    footprint = Footprint(first_printed)
-    base = footprint.hatch(math.pi / 2, pitch)
-    support = footprint.hatch(math.pi / 4, 1.414)
-    third = markers[2]
-    third_end = markers[3] if len(markers) > 3 else len(lines)
-    reset = next((index for index in range(third, third_end)
+    footprint = Footprint(first_printed, bead_radius=0.8 if keep_printed_base else 0.3)
+    hatches = [footprint.hatch(math.pi / 2, pitch),
+               footprint.hatch(math.pi / 4, 1.414),
+               footprint.hatch(math.pi / 4, 0.594),
+               footprint.hatch(3 * math.pi / 4, 0.594)]
+    reset = next((index for index in range(model_start, model_end)
                   if lines[index] == "G92 E0"), None)
-    if reset is None or not any("WIPE_END" in line for line in lines[third:reset]):
-        raise ValueError("third layer has no expected wipe/reset boundary")
+    if reset is None or not any("WIPE_END" in line for line in lines[model_start:reset]):
+        raise ValueError("model layer has no expected wipe/reset boundary")
+    if not any(re.match(r"^(?:K1|W0) X", line)
+               for line in lines[reset + 1:model_end]):
+        raise ValueError("model layer has no explicit XY move after reset")
 
     def layer_z(index: int, end: int) -> float:
         return float(next(line[3:] for line in lines[index:end] if line.startswith(";Z:")))
@@ -242,46 +259,71 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     def layer_height(index: int, end: int) -> str:
         return next(line for line in lines[index:end] if line.startswith(";HEIGHT:"))
 
-    original_second_z = layer_z(second, third)
-    original_third_z = layer_z(third, third_end)
-    original_third_gap = original_third_z - original_second_z
-    if not 0.15 <= original_third_gap <= 0.4:
-        raise ValueError("unexpected third-layer spacing")
-    second_z = height + 0.3
-    third_z = second_z + original_third_gap
-    later_shift = third_z - original_third_z
-
+    original_z = [layer_z(markers[i], markers[i + 1]) for i in range(5)]
+    original_model_z = layer_z(model_start, model_end)
+    if keep_printed_base and not math.isclose(original_z[1], 0.7, abs_tol=0.02):
+        raise ValueError("existing raft base does not match the X-MAKER Z pattern")
+    if (any(not 0.15 <= b - a <= 0.4 for a, b in zip(original_z, original_z[1:]))
+            or not 0.3 <= original_model_z - original_z[-1] <= 0.6):
+        raise ValueError("unexpected Orca raft layer spacing")
+    native_z = [height, 0.7, 0.92, 1.14]
+    native_model_z = 1.67
+    later_shift = native_model_z - original_model_z
+    controls = [[line for line in block if line and not line.startswith(";")
+                 and not line.startswith(("K1 ", "W0 ", "G0 ", "G1 ", "G92 "))]
+                for block in raft_blocks]
+    allowed_controls = ("M104 ", "M109 ", "M140 ", "M190 ", "M204 ", "M106 ")
+    if any(not line.startswith(allowed_controls) for block in controls for line in block):
+        raise ValueError("unexpected control command in Orca raft")
+    if any(controls[i] for i in (2, 3, 4)):
+        raise ValueError("unexpected control command in upper Orca raft")
+    fan_commands = [line for block in controls[:2] for line in block
+                    if line.startswith("M106 ")]
+    if len(fan_commands) > 1:
+        raise ValueError("multiple Orca raft fan changes need explicit handling")
     out = lines[:first].copy()
-    out.extend([
-        ";LAYER_CHANGE", f";Z:{fmt(height)}", f";HEIGHT:{fmt(height)}",
-        ";BEFORE_LAYER_CHANGE", f";{fmt(height)}", ";G92 E0", "",
-        "K1 E-6.5 F2100", layer_count, "G92 E0",
-        ";AFTER_LAYER_CHANGE", f";{fmt(height)}",
-        ";_SET_FAN_SPEED_CHANGING_LAYER",
-    ])
-    out.extend(line for line in first_block if line.startswith("M204 "))
-    out.append(";TYPE:Support")
     original_width = next((line for line in first_block
                            if line.startswith(";WIDTH:")), None)
-    if original_width is not None:
-        out.append(original_width)
-    e = emit_strokes(out, base, z=height, flow=extrusion_per_mm,
-                     feed=feed, footprint=footprint)
+    if keep_printed_base:
+        # A previous conversion may already have printed a firm base. Keep its
+        # two tested toolpath layers intact and rebuild only the release surface.
+        out.extend(lines[first:markers[2]])
+        _, end_e = segments(lines[:markers[2]])
+        if end_e is None:
+            raise ValueError("existing raft support has no E state")
+        e = end_e
+        start_layer = 2
+    else:
+        e = 0.0
+        start_layer = 0
+    for index in range(start_layer, 4):
+        z, hatch = native_z[index], hatches[index]
+        flow = (extrusion_per_mm, 0.0998, 0.04573, 0.04573)[index]
+        speed = (feed, 1500, 2400, 2400)[index]
+        layer_height_text = fmt(z) if index == 0 else fmt(z - native_z[index - 1])
+        out.extend([
+            ";LAYER_CHANGE", f";Z:{fmt(z)}", f";HEIGHT:{layer_height_text}",
+            ";BEFORE_LAYER_CHANGE", f";{fmt(z)}", ";G92 E0", "",
+            "K1 E-6.5 F2100" if index == 0 else f"K1 E{fmt(e - 6.5)} F2100",
+        ])
+        if index == 0:
+            out.append(layer_count)
+        out.extend(["G92 E0", ";AFTER_LAYER_CHANGE", f";{fmt(z)}",
+                    ";_SET_FAN_SPEED_CHANGING_LAYER"])
+        if index < 2:
+            out.extend(line for line in controls[index]
+                       if not line.startswith("M106 "))
+        elif index == 2 and not keep_printed_base:
+            out.extend(fan_commands)
+        out.append(";TYPE:Support" if index == 1 else ";TYPE:Support interface")
+        if index == 0 and original_width is not None:
+            out.append(original_width)
+        e = emit_strokes(out, hatch, z=z, flow=flow, feed=speed,
+                         footprint=footprint)
     out.extend([
-        ";LAYER_CHANGE", f";Z:{fmt(second_z)}", ";HEIGHT:0.3",
-        ";BEFORE_LAYER_CHANGE", f";{fmt(second_z)}", ";G92 E0", "",
-        f"K1 E{fmt(e - 6.5)} F2100", "G92 E0",
-        ";AFTER_LAYER_CHANGE", f";{fmt(second_z)}",
-        ";_SET_FAN_SPEED_CHANGING_LAYER",
-    ])
-    out.extend(line for line in lines[second:third]
-               if line.startswith(("M104 ", "M109 ", "M140 ", "M190 ", "M204 ")))
-    e = emit_strokes(out, support, z=second_z, flow=0.0998,
-                     feed=1500, footprint=footprint)
-    out.extend([
-        "M106 S255", ";LAYER_CHANGE", f";Z:{fmt(third_z)}",
-        layer_height(third, third_end),
-        ";BEFORE_LAYER_CHANGE", f";{fmt(third_z)}", ";G92 E0", "",
+        ";LAYER_CHANGE", f";Z:{fmt(native_model_z)}",
+        layer_height(model_start, model_end),
+        ";BEFORE_LAYER_CHANGE", f";{fmt(native_model_z)}", ";G92 E0", "",
         f"K1 E{fmt(e - 6.5)} F2100", "G92 E0",
     ])
     for line in lines[reset + 1:]:
@@ -300,9 +342,12 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
         elif line.startswith(";Volume used:"):
             old = int(line.split(":", 1)[1])
             out[index] = f";Volume used:{max(0, round(old + filament_delta * 2.405))}"
-    return out, (f"Converted raft: {len(base)} wide bed strokes, "
-                 f"{len(support)} diagonal support strokes, "
-                 f"later layers Z +{fmt(later_shift)} mm")
+    base_report = ("kept two existing base layers" if keep_printed_base else
+                   f"{len(hatches[0])} bed strokes, {len(hatches[1])} support strokes")
+    return out, (f"Converted five raft layers to four X-MAKER-style layers: "
+                 f"{base_report}, "
+                 f"{len(hatches[2])} + {len(hatches[3])} dense interface strokes; "
+                 f"model Z shift {fmt(later_shift)} mm")
 
 
 def main() -> None:
