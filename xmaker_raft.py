@@ -19,6 +19,7 @@ NUMBER = r"-?(?:\d+(?:\.\d*)?|\.\d+)"
 PARAM = re.compile(rf"(?<!\S)([XYZEF])({NUMBER})")
 LAYER = re.compile(r"^;LAYER_CHANGE$")
 MOTION = re.compile(r"^(?:K1|W0|G0|G1)(?:\s|$)")
+MODEL_RELEASE_GAP = 0.26
 
 
 @dataclass(frozen=True)
@@ -267,7 +268,7 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
             or not 0.3 <= original_model_z - original_z[-1] <= 0.6):
         raise ValueError("unexpected Orca raft layer spacing")
     native_z = [height, 0.7, 0.92, 1.14]
-    native_model_z = 1.67
+    native_model_z = native_z[-1] + MODEL_RELEASE_GAP
     later_shift = native_model_z - original_model_z
     controls = [[line for line in block if line and not line.startswith(";")
                  and not line.startswith(("K1 ", "W0 ", "G0 ", "G1 ", "G92 "))]

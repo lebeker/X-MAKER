@@ -40,7 +40,7 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual([line for line in self.converted if line.startswith(";LAYER_COUNT:")],
                          [";LAYER_COUNT:18"])
         self.assertEqual([self.converted[i + 1] for i in markers[:5]],
-                         [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.67"])
+                         [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.4"])
         first_layer = self.converted[markers[0]:markers[1]]
         self.assertLessEqual(sum(line.startswith("W0 X") for line in first_layer), 4)
         expected = [(0.26608, 600), (0.0998, 1500),
@@ -77,9 +77,14 @@ class RaftConversionTests(unittest.TestCase):
         self.assertAlmostEqual(new_used - old_used, delta, delta=0.5)
         original_markers = [i for i, line in enumerate(self.original) if line == ";LAYER_CHANGE"]
         new_markers = [i for i, line in enumerate(self.converted) if line == ";LAYER_CHANGE"]
+        z_shift = 1.4 - float(self.original[original_markers[5] + 1][3:])
         for old, new in zip(original_markers[5:], new_markers[4:]):
             self.assertAlmostEqual(float(self.converted[new + 1][3:]),
-                                   float(self.original[old + 1][3:]) - 0.13)
+                                   float(self.original[old + 1][3:]) + z_shift)
+        first_model = self.converted[new_markers[4]:new_markers[5]]
+        first_extrusion = next(i for i, line in enumerate(first_model)
+                               if line.startswith("K1 X") and " E" in line)
+        self.assertIn("K1 Z1.4", first_model[:first_extrusion])
         self.assertEqual(self.converted[-1], ";End of Gcode")
         old_model = original_markers[5]
         new_model = new_markers[4]
@@ -190,7 +195,7 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual(upgraded[upgraded_marks[0]:upgraded_marks[2]],
                          old_style[old_style_marks[0]:old_style_marks[2]])
         self.assertEqual([upgraded[i + 1] for i in upgraded_marks[:5]],
-                         [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.67"])
+                         [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.4"])
 
     def test_shell_pipeline_keeps_required_xcode_markers(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -224,7 +229,7 @@ class RaftConversionTests(unittest.TestCase):
             lines = target.read_text().splitlines()
             markers = [i for i, line in enumerate(lines) if line == ";LAYER_CHANGE"]
             self.assertEqual([lines[i + 1] for i in markers[:5]],
-                             [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.67"])
+                             [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14", ";Z:1.4"])
             self.assertEqual(lines.count(";LAYER_COUNT:18"), 1)
 
     def test_no_raft_shell_keeps_original_print_commands(self):
