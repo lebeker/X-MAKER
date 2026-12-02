@@ -244,8 +244,8 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     footprint = Footprint(first_printed, bead_radius=0.8 if keep_printed_base else 0.3)
     hatches = [footprint.hatch(math.pi / 2, pitch),
                footprint.hatch(math.pi / 4, 1.414),
-               footprint.hatch(math.pi / 4, 0.594),
-               footprint.hatch(3 * math.pi / 4, 0.594)]
+               footprint.hatch(3 * math.pi / 4, 0.594),
+               footprint.hatch(math.pi / 4, 0.594)]
     reset = next((index for index in range(model_start, model_end)
                   if lines[index] == "G92 E0"), None)
     if reset is None or not any("WIPE_END" in line for line in lines[model_start:reset]):

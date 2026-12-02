@@ -46,7 +46,9 @@ thin **Z 0.2 mm** first support layer and three sparse upper interface layers.
 
 By default, `xmaker_raft.py` rasterizes the first-layer raft footprint and
 generates four layers using the stock pattern: broad bed-contact lines,
-diagonal support, and two dense crossing interface layers. It removes Orca's
+diagonal support, and two dense crossing interface layers. The interface lines
+cross the support below them; the first two layers that printed successfully
+are retained when upgrading an existing raft. It removes Orca's
 three thin upper layers and shifts the model to the stock release height. The
 later model's XY, extrusion, and feed commands remain unchanged. When the input
 already has a converted two-layer base, as in `aaa.xcode`, those two physically

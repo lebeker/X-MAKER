@@ -96,6 +96,19 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual(commands_without_z(self.converted[new_reset + 1:]),
                          commands_without_z(self.original[old_reset + 1:]))
 
+    def test_upper_raft_strokes_cross_the_layer_below(self):
+        marks = [i for i, line in enumerate(self.converted)
+                 if line == ";LAYER_CHANGE"]
+        directions = []
+        for layer in (1, 2, 3):
+            before, _ = segments(self.converted[:marks[layer]])
+            through, _ = segments(self.converted[:marks[layer + 1]])
+            longest = max(through[len(before):], key=lambda stroke: stroke.length)
+            dx = longest.end[0] - longest.start[0]
+            dy = longest.end[1] - longest.start[1]
+            directions.append(dx * dy > 0)
+        self.assertEqual(directions, [True, False, True])
+
     def test_command_forms_and_layer_markers_match_working_files(self):
         stock = (ROOT / "01 Dual Tone Whistle.xcode").read_text().splitlines()
         def signatures(lines):
