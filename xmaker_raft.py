@@ -144,6 +144,21 @@ def segments(lines: list[str]) -> tuple[list[Segment], float | None]:
     return printed, e
 
 
+def net_filament_movement(lines: list[str]) -> float:
+    position = 0.0
+    total = 0.0
+    for line in lines:
+        value = params(line).get("E")
+        if value is None:
+            continue
+        if line.startswith("G92 "):
+            position = value
+        elif line.startswith(("K1 ", "G1 ")):
+            total += value - position
+            position = value
+    return total
+
+
 def emit_strokes(out: list[str], strokes: list[Segment], *, z: float,
                  flow: float, feed: int, footprint: Footprint,
                  initial_e: float = 0.0) -> float:
@@ -169,9 +184,9 @@ def emit_strokes(out: list[str], strokes: list[Segment], *, z: float,
             if current is not None:
                 out.append(f"K1 E{fmt(e - 6.5)} F2100")
             out.extend([
-                f"W0 Z{fmt(z + 0.3)} F6000",
-                f"W0 X{fmt(start[0])} Y{fmt(start[1])} F7200",
-                f"W0 Z{fmt(z)} F6000",
+                f"K1 Z{fmt(z + 0.3)} F6000",
+                f"K1 X{fmt(start[0])} Y{fmt(start[1])} F7200",
+                f"K1 Z{fmt(z)} F6000",
             ])
             if current is None:
                 out.append(f"K1 E{fmt(initial_e + 6.5)} F2100")
@@ -239,33 +254,52 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     out = lines[:first]
     out.extend([
         ";LAYER_CHANGE", f";Z:{fmt(height)}", f";HEIGHT:{fmt(height)}",
-        ";TYPE:SUPPORT-INTERFACE", ";XMAKER_RAFT_BASE: wide hatch",
+        ";BEFORE_LAYER_CHANGE", f";{fmt(height)}", ";G92 E0", "",
         "K1 E-6.5 F2100", layer_count, "G92 E0",
+        ";AFTER_LAYER_CHANGE", f";{fmt(height)}",
+        ";_SET_FAN_SPEED_CHANGING_LAYER",
     ])
+    out.extend(line for line in first_block if line.startswith("M204 "))
+    out.append(";TYPE:Support")
+    original_width = next((line for line in first_block
+                           if line.startswith(";WIDTH:")), None)
+    if original_width is not None:
+        out.append(original_width)
     e = emit_strokes(out, base, z=height, flow=extrusion_per_mm,
                      feed=feed, footprint=footprint)
     out.extend([
-        f";XMAKER_RAFT_BASE_END: {len(base)} strokes",
         ";LAYER_CHANGE", f";Z:{fmt(second_z)}", ";HEIGHT:0.3",
-        ";TYPE:SUPPORT", ";XMAKER_RAFT_SUPPORT: diagonal crosshatch",
+        ";BEFORE_LAYER_CHANGE", f";{fmt(second_z)}", ";G92 E0", "",
         f"K1 E{fmt(e - 6.5)} F2100", "G92 E0",
+        ";AFTER_LAYER_CHANGE", f";{fmt(second_z)}",
+        ";_SET_FAN_SPEED_CHANGING_LAYER",
     ])
     out.extend(line for line in lines[second:third]
                if line.startswith(("M104 ", "M109 ", "M140 ", "M190 ", "M204 ")))
     e = emit_strokes(out, support, z=second_z, flow=0.0998,
                      feed=1500, footprint=footprint)
     out.extend([
-        f";XMAKER_RAFT_SUPPORT_END: {len(support)} strokes",
         "M106 S255", ";LAYER_CHANGE", f";Z:{fmt(third_z)}",
         layer_height(third, third_end),
+        ";BEFORE_LAYER_CHANGE", f";{fmt(third_z)}", ";G92 E0", "",
         f"K1 E{fmt(e - 6.5)} F2100", "G92 E0",
     ])
     for line in lines[reset + 1:]:
         if line.startswith(";Z:"):
             line = f";Z:{fmt(float(line[3:]) + later_shift)}"
+        elif re.fullmatch(rf";{NUMBER}", line):
+            line = f";{fmt(float(line[1:]) + later_shift)}"
         elif MOTION.match(line):
             line = re.sub(rf"(?<!\S)Z({NUMBER})", lambda match: f"Z{fmt(float(match.group(1)) + later_shift)}", line)
         out.append(line)
+    filament_delta = net_filament_movement(out) - net_filament_movement(lines)
+    for index, line in enumerate(out[:first]):
+        if line.startswith(";Filament used:"):
+            old = int(line.split(":", 1)[1])
+            out[index] = f";Filament used:{max(0, round(old + filament_delta))}"
+        elif line.startswith(";Volume used:"):
+            old = int(line.split(":", 1)[1])
+            out[index] = f";Volume used:{max(0, round(old + filament_delta * 2.405))}"
     return out, (f"Converted raft: {len(base)} wide bed strokes, "
                  f"{len(support)} diagonal support strokes, "
                  f"later layers Z +{fmt(later_shift)} mm")

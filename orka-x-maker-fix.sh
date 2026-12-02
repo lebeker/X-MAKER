@@ -1,8 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
+RAFT_MODE=0
+if [ "${1:-}" = "--raft" ]; then
+    RAFT_MODE=1
+    shift
+fi
+
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "Використання: $0 <input.gcode|input.xcode> [output.xcode]"
+    echo "Використання: $0 [--raft] <input.gcode|input.xcode> [output.xcode]"
     exit 1
 fi
 
@@ -199,9 +205,10 @@ echo ";End of Gcode" >> "$TMP_BODY"
 
 cat "$TMP_HEADER" "$TMP_BODY" > "$TMP_OUT"
 
-# Orca's thin first raft support is replaced with the wide X-MAKER base hatch.
-# Unsupported first-layer layouts fail clearly instead of producing guessed moves.
-python3 "$SCRIPT_DIR/xmaker_raft.py" "$TMP_OUT"
+if [ "$RAFT_MODE" -eq 1 ]; then
+    # Experimental raft conversion; the original converter remains the default.
+    python3 "$SCRIPT_DIR/xmaker_raft.py" "$TMP_OUT"
+fi
 
 # X-MAKER краще читає CRLF.
 perl -pe 's/\r?\n/\r\n/g' "$TMP_OUT" > "$OUT"

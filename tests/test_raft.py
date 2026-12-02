@@ -2,12 +2,13 @@ import sys
 import subprocess
 import tempfile
 import unittest
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from xmaker_raft import convert, segments  # noqa: E402
+from xmaker_raft import convert, net_filament_movement, segments  # noqa: E402
 
 
 class RaftConversionTests(unittest.TestCase):
@@ -24,7 +25,11 @@ class RaftConversionTests(unittest.TestCase):
 
     def test_first_two_layers_use_native_dimensions_and_flow(self):
         markers = [i for i, line in enumerate(self.converted) if line == ";LAYER_CHANGE"]
-        self.assertEqual(self.converted[:markers[0]], self.original[:markers[0]])
+        def without_usage(lines):
+            return [line for line in lines if not line.startswith((
+                ";Filament used:", ";Volume used:"))]
+        self.assertEqual(without_usage(self.converted[:markers[0]]),
+                         without_usage(self.original[:markers[0]]))
         self.assertEqual([line for line in self.converted if line.startswith(";LAYER_COUNT:")],
                          [";LAYER_COUNT:18"])
         self.assertEqual([self.converted[i + 1] for i in markers[:3]],
@@ -46,12 +51,52 @@ class RaftConversionTests(unittest.TestCase):
 
     def test_later_geometry_and_temperature_are_preserved(self):
         self.assertIn("M104 S215", self.converted)
+        delta = (net_filament_movement(self.converted)
+                 - net_filament_movement(self.original))
+        old_used = int(next(line.split(":")[1] for line in self.original
+                            if line.startswith(";Filament used:")))
+        new_used = int(next(line.split(":")[1] for line in self.converted
+                            if line.startswith(";Filament used:")))
+        self.assertAlmostEqual(new_used - old_used, delta, delta=0.5)
         original_markers = [i for i, line in enumerate(self.original) if line == ";LAYER_CHANGE"]
         new_markers = [i for i, line in enumerate(self.converted) if line == ";LAYER_CHANGE"]
         for old, new in zip(original_markers[2:], new_markers[2:]):
             self.assertAlmostEqual(float(self.converted[new + 1][3:]),
                                    float(self.original[old + 1][3:]) + 0.2)
         self.assertEqual(self.converted[-1], ";End of Gcode")
+        old_third = original_markers[2]
+        new_third = new_markers[2]
+        old_reset = self.original.index("G92 E0", old_third)
+        new_reset = self.converted.index("G92 E0", new_third)
+        def commands_without_z(lines):
+            return [re.sub(r"(?<!\S)Z-?(?:\d+(?:\.\d*)?|\.\d+)", "Z*", line)
+                    for line in lines if line and not line.startswith(";")]
+        self.assertEqual(commands_without_z(self.converted[new_reset + 1:]),
+                         commands_without_z(self.original[old_reset + 1:]))
+
+    def test_command_forms_and_layer_markers_match_working_files(self):
+        stock = (ROOT / "01 Dual Tone Whistle.xcode").read_text().splitlines()
+        def signatures(lines):
+            return {(parts[0], "".join(sorted(value[0] for value in parts[1:]
+                                           if value[0].isalpha())))
+                    for line in lines if line and not line.startswith(";")
+                    for parts in [line.split()]}
+        self.assertFalse(signatures(self.converted)
+                         - signatures(self.original) - signatures(stock))
+        for marker in (";LAYER_COUNT:", ";LAYER_CHANGE", ";BEFORE_LAYER_CHANGE",
+                       ";AFTER_LAYER_CHANGE", ";G92 E0"):
+            self.assertEqual(sum(line.startswith(marker) for line in self.converted),
+                             sum(line.startswith(marker) for line in self.original))
+        for command in ("G92 E0", "M104 ", "M109 ", "M140 ", "M190 ",
+                        "M204 ", "M106 "):
+            self.assertEqual(sum(line.startswith(command) for line in self.converted),
+                             sum(line.startswith(command) for line in self.original))
+        old_first = self.original.index(";LAYER_CHANGE")
+        new_first = self.converted.index(";LAYER_CHANGE")
+        self.assertEqual([line for line in self.original[:old_first]
+                          if line and not line.startswith(";")],
+                         [line for line in self.converted[:new_first]
+                          if line and not line.startswith(";")])
 
     def test_unknown_first_layer_is_rejected(self):
         altered = [line.replace(";TYPE:Support", ";TYPE:Outer wall")
@@ -68,8 +113,12 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual([output[i + 1] for i in markers[:4]],
                          [";Z:0.4", ";Z:0.7", ";Z:0.9", ";Z:1.1"])
         self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in output), 1)
-        self.assertIn(";XMAKER_RAFT_BASE: wide hatch", output)
-        self.assertIn(";XMAKER_RAFT_SUPPORT: diagonal crosshatch", output)
+        for layer in range(3):
+            block = output[markers[layer]:markers[layer + 1]]
+            self.assertIn(";BEFORE_LAYER_CHANGE", block)
+            self.assertIn(";AFTER_LAYER_CHANGE", block)
+            self.assertIn(";G92 E0", block)
+            self.assertIn("G92 E0", block)
         before, _ = segments(output[:markers[0]])
         through_first, _ = segments(output[:markers[1]])
         first_layer = through_first[len(before):]
@@ -79,7 +128,7 @@ class RaftConversionTests(unittest.TestCase):
     def test_shell_pipeline_keeps_required_xcode_markers(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "test.xcode"
-            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"),
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), "--raft",
                             str(ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"),
                             str(output)], check=True, capture_output=True, text=True)
             data = output.read_bytes()
@@ -87,6 +136,17 @@ class RaftConversionTests(unittest.TestCase):
             self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in lines), 1)
             self.assertEqual(lines[-1], ";End of Gcode")
             self.assertEqual(data.count(b"\r\n"), len(lines))
+
+    def test_default_shell_keeps_original_print_commands(self):
+        source = ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "default.xcode"
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), str(source), str(output)],
+                           check=True, capture_output=True, text=True)
+            def commands(path):
+                return [line for line in path.read_text().splitlines()
+                        if line and not line.startswith(";")]
+            self.assertEqual(commands(output), commands(source))
 
 
 if __name__ == "__main__":

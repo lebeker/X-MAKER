@@ -1,9 +1,9 @@
 # X-MAKER raft converter
 
 This project prepares OrcaSlicer G-code/Xcode for the AOSEED X-MAKER. The shell
-script wraps the print in the X-MAKER header and converts motion commands. The
-Python step replaces Orca's first two raft layers with a base patterned after
-the stock X-MAKER examples in this directory.
+script wraps the print in the X-MAKER header and converts motion commands.
+The original conversion remains the default. Raft replacement is a separate,
+experimental mode because it has not been validated on the printer.
 
 ## Use
 
@@ -11,6 +11,8 @@ Python 3 and Bash are required. No Python packages are needed.
 
 ```sh
 ./orka-x-maker-fix.sh input.gcode output.xcode
+# Experimental raft replacement only when explicitly selected:
+./orka-x-maker-fix.sh --raft input.gcode output-with-raft.xcode
 ```
 
 The input can also be an existing `.xcode` file. The output ends with
@@ -28,7 +30,7 @@ second raft layer uses approximately **0.0998 mm/mm** at **25 mm/s** with
 diagonal hatching. Orca's coin example had a thin **Z 0.2 mm** first support
 layer and a sparse horizontal second layer.
 
-`xmaker_raft.py` rasterizes the existing first-layer footprint. It generates a
+In `--raft` mode, `xmaker_raft.py` rasterizes the existing first-layer footprint. It generates a
 wide hatch on the bed, a diagonal support hatch above it, shifts later layers
 up by the increase in first-layer height, and retains the later Orca interface
 and model toolpaths. It also delays full fan speed until after the second
@@ -36,6 +38,10 @@ raft layer. The shell script preserves the later nozzle and bed temperature
 commands. Adjacent bed strokes are connected into one continuous extruded
 path where the connector stays inside the original raft footprint; a gap or
 hole triggers a retract and travel instead.
+
+The raft mode updates the filament and volume estimates in the Xcode header.
+The time estimate is inherited from Orca and may be inaccurate after the raft
+is replaced.
 
 These are **native-style** paths derived from the stock files, not a byte-for-
 byte copy of the X-PRINT slicer's geometry. Review the first two layers on
