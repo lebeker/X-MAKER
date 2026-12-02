@@ -46,9 +46,12 @@ is replaced.
 
 In both the earlier moving `c2.xcode` and the reported motionless `CCoin.xcode`,
 startup runs `G28`, heats the nozzle, then executes `M190 S60` before the purge
-line and raft. `M190` waits for the bed to reach 60 °C, so a print stopped
-below that temperature has not executed any generated raft moves. This alone
-does not explain whether the printer would have moved after reaching 60 °C.
+line and raft. The printer can display a running job and advance its progress
+bar during heat-up; that display does not establish that the purge or raft
+commands have run. At a bed temperature below 60 °C, `M190 S60` should still
+be waiting. The movement seen only after pressing Stop is a separate event and
+does not establish that the raft was executed. This file analysis cannot
+determine what happened after the bed would have reached 60 °C.
 
 These are **native-style** paths derived from the stock files, not a byte-for-
 byte copy of the X-PRINT slicer's geometry. Review the first two layers on
