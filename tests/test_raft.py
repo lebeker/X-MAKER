@@ -128,7 +128,7 @@ class RaftConversionTests(unittest.TestCase):
     def test_shell_pipeline_keeps_required_xcode_markers(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "test.xcode"
-            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), "--raft",
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"),
                             str(ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"),
                             str(output)], check=True, capture_output=True, text=True)
             data = output.read_bytes()
@@ -137,11 +137,25 @@ class RaftConversionTests(unittest.TestCase):
             self.assertEqual(lines[-1], ";End of Gcode")
             self.assertEqual(data.count(b"\r\n"), len(lines))
 
-    def test_default_shell_keeps_original_print_commands(self):
+    def test_orca_single_file_invocation_replaces_raft_in_place(self):
+        source = ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "orcaslicer-output.xcode"
+            target.write_bytes(source.read_bytes())
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), str(target)],
+                           check=True, capture_output=True, text=True)
+            lines = target.read_text().splitlines()
+            markers = [i for i, line in enumerate(lines) if line == ";LAYER_CHANGE"]
+            self.assertEqual([lines[i + 1] for i in markers[:3]],
+                             [";Z:0.4", ";Z:0.7", ";Z:1"])
+            self.assertEqual(lines.count(";LAYER_COUNT:18"), 1)
+
+    def test_no_raft_shell_keeps_original_print_commands(self):
         source = ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "default.xcode"
-            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), str(source), str(output)],
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), "--no-raft",
+                            str(source), str(output)],
                            check=True, capture_output=True, text=True)
             def commands(path):
                 return [line for line in path.read_text().splitlines()

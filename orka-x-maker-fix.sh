@@ -1,14 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
-RAFT_MODE=0
-if [ "${1:-}" = "--raft" ]; then
-    RAFT_MODE=1
+RAFT_MODE=1
+if [ "${1:-}" = "--no-raft" ]; then
+    RAFT_MODE=0
     shift
 fi
 
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "Використання: $0 [--raft] <input.gcode|input.xcode> [output.xcode]"
+    echo "Використання: $0 [--no-raft] <input.gcode|input.xcode> [output.xcode]"
     exit 1
 fi
 
@@ -206,7 +206,7 @@ echo ";End of Gcode" >> "$TMP_BODY"
 cat "$TMP_HEADER" "$TMP_BODY" > "$TMP_OUT"
 
 if [ "$RAFT_MODE" -eq 1 ]; then
-    # Experimental raft conversion; the original converter remains the default.
+    # Orca passes only the script path and file name; raft conversion is the default.
     python3 "$SCRIPT_DIR/xmaker_raft.py" "$TMP_OUT"
 fi
 

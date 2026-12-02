@@ -2,8 +2,8 @@
 
 This project prepares OrcaSlicer G-code/Xcode for the AOSEED X-MAKER. The shell
 script wraps the print in the X-MAKER header and converts motion commands.
-The original conversion remains the default. Raft replacement is a separate,
-experimental mode because it has not been validated on the printer.
+Raft replacement runs by default when the input contains an Orca raft. It has
+been checked against working files but has not been validated on the printer.
 
 ## Use
 
@@ -11,8 +11,9 @@ Python 3 and Bash are required. No Python packages are needed.
 
 ```sh
 ./orka-x-maker-fix.sh input.gcode output.xcode
-# Experimental raft replacement only when explicitly selected:
-./orka-x-maker-fix.sh --raft input.gcode output-with-raft.xcode
+# In OrcaSlicer, enter only the full path to orka-x-maker-fix.sh as the post-processing script.
+# For a diagnostic conversion without raft replacement:
+./orka-x-maker-fix.sh --no-raft input.gcode output-without-raft.xcode
 ```
 
 The input can also be an existing `.xcode` file. The output ends with
@@ -30,7 +31,7 @@ second raft layer uses approximately **0.0998 mm/mm** at **25 mm/s** with
 diagonal hatching. Orca's coin example had a thin **Z 0.2 mm** first support
 layer and a sparse horizontal second layer.
 
-In `--raft` mode, `xmaker_raft.py` rasterizes the existing first-layer footprint. It generates a
+By default, `xmaker_raft.py` rasterizes the existing first-layer footprint. It generates a
 wide hatch on the bed, a diagonal support hatch above it, shifts later layers
 up by the increase in first-layer height, and retains the later Orca interface
 and model toolpaths. It also delays full fan speed until after the second
@@ -39,9 +40,15 @@ commands. Adjacent bed strokes are connected into one continuous extruded
 path where the connector stays inside the original raft footprint; a gap or
 hole triggers a retract and travel instead.
 
-The raft mode updates the filament and volume estimates in the Xcode header.
+Raft replacement updates the filament and volume estimates in the Xcode header.
 The time estimate is inherited from Orca and may be inaccurate after the raft
 is replaced.
+
+In both the earlier moving `c2.xcode` and the reported motionless `CCoin.xcode`,
+startup runs `G28`, heats the nozzle, then executes `M190 S60` before the purge
+line and raft. `M190` waits for the bed to reach 60 °C, so a print stopped
+below that temperature has not executed any generated raft moves. This alone
+does not explain whether the printer would have moved after reaching 60 °C.
 
 These are **native-style** paths derived from the stock files, not a byte-for-
 byte copy of the X-PRINT slicer's geometry. Review the first two layers on
