@@ -18,8 +18,11 @@ Python 3 and Bash are required. No Python packages are needed.
 
 The input can also be an existing `.xcode` file. The output ends with
 `;End of Gcode`, retains the `;LAYER_COUNT` marker expected by X-MAKER, and
-uses the working X-MAKER files' image/header separator and CRLF line endings.
-It also keeps `T0` adjacent to the first body line. The converter builds the
+uses CRLF line endings. The raft converter copies every byte before the first
+layer from the shell converter's output, changing only the filament and volume
+estimates. This preserves the image, its unusual line ending, the header,
+blank lines, and the startup sequence without special cases. It keeps `T0`
+adjacent to the first body line. The converter builds the
 raft footprint from all extruded paths in Orca's first support layer, including
 curved paths. It
 stops with an error if that footprint cannot be rasterized or covered safely.

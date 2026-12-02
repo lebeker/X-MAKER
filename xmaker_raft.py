@@ -314,18 +314,27 @@ def main() -> None:
     source = raw_source.decode("ascii").splitlines()
     converted, message = convert(source)
     target = args.output or args.input
-    rendered = ("\n".join(converted) + "\n").encode("ascii")
-    # X-MAKER's working image header contains a CRCRLF image terminator.
-    # str.splitlines() interprets the first CR as an extra blank line. Restore
-    # the exact image/header separator before the shell converts LF to CRLF.
-    if (b"\r\r\n\n;PRINTER:X-MAKER" in raw_source
-            or b"\r\r\n\r\n;PRINTER:X-MAKER" in raw_source):
-        extra_blank = b"\n\n\n;PRINTER:X-MAKER"
-        if rendered.count(extra_blank) != 1:
-            raise ValueError("could not restore X-MAKER image separator")
-        rendered = rendered.replace(extra_blank,
-                                    b"\r\r\n\n;PRINTER:X-MAKER", 1)
-    target.write_bytes(rendered)
+    if converted == source:
+        target.write_bytes(raw_source)
+    else:
+        first = source.index(";LAYER_CHANGE")
+        marker = re.search(rb"(?m)^;LAYER_CHANGE(?:\r?\n|$)", raw_source)
+        if marker is None:
+            raise ValueError("could not locate first layer in source bytes")
+        # Preserve the image, header, startup commands, blank lines, and their
+        # exact line endings. Only the two usage estimates change in the prefix.
+        prefix = raw_source[:marker.start()]
+        for key in (";Filament used:", ";Volume used:"):
+            updated = next((line for line in converted[:first]
+                            if line.startswith(key)), None)
+            if updated is not None:
+                pattern = rb"(?m)^" + re.escape(key.encode()) + rb"[^\r\n]*"
+                prefix, count = re.subn(pattern, updated.encode(), prefix, count=1)
+                if count != 1:
+                    raise ValueError(f"missing {key} in original header")
+        eol = b"\r\n" if raw_source.count(b"\r\n") > raw_source.count(b"\n") / 2 else b"\n"
+        body = eol.join(line.encode("ascii") for line in converted[first:]) + eol
+        target.write_bytes(prefix + body)
     print(message)
 
 

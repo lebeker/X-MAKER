@@ -18,10 +18,17 @@ class RaftConversionTests(unittest.TestCase):
         cls.converted, cls.report = convert(cls.original)
 
     def test_native_example_is_not_rewritten(self):
-        stock = (ROOT / "01 Dual Tone Whistle.xcode").read_text().splitlines()
+        path = ROOT / "01 Dual Tone Whistle.xcode"
+        stock = path.read_text().splitlines()
         output, report = convert(stock)
         self.assertEqual(output, stock)
         self.assertIn("left unchanged", report)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "stock.xcode"
+            subprocess.run([sys.executable, str(ROOT / "xmaker_raft.py"),
+                            str(path), str(target)],
+                           check=True, capture_output=True, text=True)
+            self.assertEqual(target.read_bytes(), path.read_bytes())
 
     def test_first_two_layers_use_native_dimensions_and_flow(self):
         markers = [i for i, line in enumerate(self.converted) if line == ";LAYER_CHANGE"]
@@ -128,17 +135,23 @@ class RaftConversionTests(unittest.TestCase):
     def test_shell_pipeline_keeps_required_xcode_markers(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "test.xcode"
-            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"),
-                            str(ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"),
+            baseline = Path(directory) / "baseline.xcode"
+            source = str(ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode")
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), "--no-raft",
+                            source, str(baseline)],
+                           check=True, capture_output=True, text=True)
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"), source,
                             str(output)], check=True, capture_output=True, text=True)
             data = output.read_bytes()
             lines = data.decode("ascii").splitlines()
             self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in lines), 1)
             self.assertEqual(lines[-1], ";End of Gcode")
             self.assertEqual(data.count(b"\r\n"), data.count(b"\n"))
-            self.assertEqual(data.count(b"\r\r\n\r\n;PRINTER:X-MAKER"), 1)
-            self.assertNotIn(b"\r\n\r\n\r\n;PRINTER:X-MAKER", data)
-            self.assertIn(b"\r\nT0\r\n;TYPE:Custom\r\nG28\r\n", data)
+            def prefix(path):
+                raw = path.read_bytes().split(b";LAYER_CHANGE", 1)[0]
+                return re.sub(rb"(?m)^;(Filament used|Volume used):[0-9]+",
+                              rb";\1:*", raw)
+            self.assertEqual(prefix(output), prefix(baseline))
 
     def test_orca_single_file_invocation_replaces_raft_in_place(self):
         source = ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"
