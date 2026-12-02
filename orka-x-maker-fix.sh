@@ -183,6 +183,9 @@ mv "${TMP_BODY}.dedup" "$TMP_BODY"
 # Прибираємо зайві порожні рядки.
 awk 'NF || prev_blank==0 { print } { prev_blank=(NF==0) }' "$TMP_BODY" > "${TMP_BODY}.squeezed"
 mv "${TMP_BODY}.squeezed" "$TMP_BODY"
+awk 'BEGIN { leading = 1 } leading && NF == 0 { next } { leading = 0; print }' \
+    "$TMP_BODY" > "${TMP_BODY}.trimmed"
+mv "${TMP_BODY}.trimmed" "$TMP_BODY"
 
 if [ "$LAYER_COUNT" -gt 0 ] && ! grep -q '^;LAYER_COUNT:' "$TMP_BODY"; then
     awk -v lc="$LAYER_COUNT" '

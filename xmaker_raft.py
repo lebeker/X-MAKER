@@ -310,10 +310,22 @@ def main() -> None:
     parser.add_argument("input", type=Path)
     parser.add_argument("output", nargs="?", type=Path)
     args = parser.parse_args()
-    source = args.input.read_text().splitlines()
+    raw_source = args.input.read_bytes()
+    source = raw_source.decode("ascii").splitlines()
     converted, message = convert(source)
     target = args.output or args.input
-    target.write_text("\n".join(converted) + "\n")
+    rendered = ("\n".join(converted) + "\n").encode("ascii")
+    # X-MAKER's working image header contains a CRCRLF image terminator.
+    # str.splitlines() interprets the first CR as an extra blank line. Restore
+    # the exact image/header separator before the shell converts LF to CRLF.
+    if (b"\r\r\n\n;PRINTER:X-MAKER" in raw_source
+            or b"\r\r\n\r\n;PRINTER:X-MAKER" in raw_source):
+        extra_blank = b"\n\n\n;PRINTER:X-MAKER"
+        if rendered.count(extra_blank) != 1:
+            raise ValueError("could not restore X-MAKER image separator")
+        rendered = rendered.replace(extra_blank,
+                                    b"\r\r\n\n;PRINTER:X-MAKER", 1)
+    target.write_bytes(rendered)
     print(message)
 
 

@@ -135,7 +135,10 @@ class RaftConversionTests(unittest.TestCase):
             lines = data.decode("ascii").splitlines()
             self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in lines), 1)
             self.assertEqual(lines[-1], ";End of Gcode")
-            self.assertEqual(data.count(b"\r\n"), len(lines))
+            self.assertEqual(data.count(b"\r\n"), data.count(b"\n"))
+            self.assertEqual(data.count(b"\r\r\n\r\n;PRINTER:X-MAKER"), 1)
+            self.assertNotIn(b"\r\n\r\n\r\n;PRINTER:X-MAKER", data)
+            self.assertIn(b"\r\nT0\r\n;TYPE:Custom\r\nG28\r\n", data)
 
     def test_orca_single_file_invocation_replaces_raft_in_place(self):
         source = ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"
