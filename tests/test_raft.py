@@ -1,4 +1,6 @@
 import sys
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,8 +24,13 @@ class RaftConversionTests(unittest.TestCase):
 
     def test_first_two_layers_use_native_dimensions_and_flow(self):
         markers = [i for i, line in enumerate(self.converted) if line == ";LAYER_CHANGE"]
+        self.assertEqual(self.converted[:markers[0]], self.original[:markers[0]])
+        self.assertEqual([line for line in self.converted if line.startswith(";LAYER_COUNT:")],
+                         [";LAYER_COUNT:18"])
         self.assertEqual([self.converted[i + 1] for i in markers[:3]],
                          [";Z:0.4", ";Z:0.7", ";Z:1"])
+        first_layer = self.converted[markers[0]:markers[1]]
+        self.assertEqual(sum(line.startswith("W0 X") for line in first_layer), 1)
         expected = [(0.26608, 600), (0.0998, 1500)]
         for layer, (flow, feed) in enumerate(expected):
             block = self.converted[markers[layer]:markers[layer + 1]]
@@ -52,6 +59,18 @@ class RaftConversionTests(unittest.TestCase):
         output, report = convert(altered)
         self.assertEqual(output, altered)
         self.assertIn("left unchanged", report)
+
+    def test_shell_pipeline_keeps_required_xcode_markers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "test.xcode"
+            subprocess.run([str(ROOT / "orka-x-maker-fix.sh"),
+                            str(ROOT / "obj_36_Citadels+Coin_PLA_4m32s_temp-fixed.xcode"),
+                            str(output)], check=True, capture_output=True, text=True)
+            data = output.read_bytes()
+            lines = data.decode("ascii").splitlines()
+            self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in lines), 1)
+            self.assertEqual(lines[-1], ";End of Gcode")
+            self.assertEqual(data.count(b"\r\n"), len(lines))
 
 
 if __name__ == "__main__":

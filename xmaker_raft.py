@@ -184,12 +184,40 @@ def crosshatch_strokes(printed: list[Segment], pitch: float = 1.414) -> list[Seg
 
 
 def emit_strokes(out: list[str], strokes: list[Segment], *, z: float,
-                 flow: float, feed: int, initial_e: float = 0.0) -> float:
+                 flow: float, feed: int, footprint: list[Segment],
+                 initial_e: float = 0.0) -> float:
+    def near_footprint(point: tuple[float, float]) -> bool:
+        px, py = point
+        for stroke in footprint:
+            ax, ay = stroke.start
+            bx, by = stroke.end
+            dx, dy = bx - ax, by - ay
+            fraction = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy)
+                                    / (dx * dx + dy * dy)))
+            if math.hypot(px - ax - fraction * dx,
+                          py - ay - fraction * dy) <= 0.55:
+                return True
+        return False
+
+    def safe_connector(start: tuple[float, float], end: tuple[float, float]) -> bool:
+        length = math.dist(start, end)
+        if length > 4.0:
+            return False
+        steps = max(1, math.ceil(length / 0.2))
+        return all(near_footprint((start[0] + (end[0] - start[0]) * i / steps,
+                                   start[1] + (end[1] - start[1]) * i / steps))
+                   for i in range(steps + 1))
+
     e = initial_e
     current: tuple[float, float] | None = None
-    for index, seg in enumerate(strokes):
-        start, end = (seg.start, seg.end) if index % 2 == 0 else (seg.end, seg.start)
-        if current is None or math.dist(current, start) > 0.01:
+    for seg in strokes:
+        start, end = seg.start, seg.end
+        if current is not None and math.dist(current, end) < math.dist(current, start):
+            start, end = end, start
+        if current is not None and safe_connector(current, start):
+            e += math.dist(current, start) * flow
+            out.append(f"K1 X{fmt(start[0])} Y{fmt(start[1])} E{fmt(e)}")
+        elif current is None or math.dist(current, start) > 0.01:
             if current is not None:
                 out.append(f"K1 E{fmt(e - 6.5)} F2100")
             out.extend([
@@ -217,6 +245,10 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     first_block = lines[first:second]
     if ";TYPE:Support" not in first_block:
         return lines, "No Orca bed-contact support layer found; left unchanged"
+    layer_count = next((line for line in first_block
+                        if line.startswith(";LAYER_COUNT:")), None)
+    if layer_count is None:
+        raise ValueError("Orca raft is missing X-MAKER's LAYER_COUNT marker")
     old_z_text = next((line[3:] for line in first_block if line.startswith(";Z:")), None)
     if old_z_text is None:
         raise ValueError("first raft layer has no Z marker")
@@ -256,9 +288,11 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     out.extend([
         ";LAYER_CHANGE", f";Z:{fmt(height)}", f";HEIGHT:{fmt(height)}",
         ";TYPE:SUPPORT-INTERFACE", ";XMAKER_RAFT_BASE: wide hatch",
-        "K1 E-6.5 F2100", "G92 E0",
+        "K1 E-6.5 F2100", layer_count, "G92 E0",
     ])
-    e = emit_strokes(out, base, z=height, flow=extrusion_per_mm, feed=feed)
+    footprint = [stroke for stroke in first_printed if stroke.length >= 2.0]
+    e = emit_strokes(out, base, z=height, flow=extrusion_per_mm,
+                     feed=feed, footprint=footprint)
     out.extend([
         f";XMAKER_RAFT_BASE_END: {len(base)} strokes",
         ";LAYER_CHANGE", f";Z:{fmt(second_z)}", layer_height(second, third),
@@ -267,7 +301,8 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     ])
     out.extend(line for line in lines[second:third]
                if line.startswith(("M104 ", "M109 ", "M140 ", "M190 ", "M204 ")))
-    e = emit_strokes(out, support, z=second_z, flow=0.0998, feed=1500)
+    e = emit_strokes(out, support, z=second_z, flow=0.0998,
+                     feed=1500, footprint=footprint)
     out.extend([
         f";XMAKER_RAFT_SUPPORT_END: {len(support)} strokes",
         "M106 S255", ";LAYER_CHANGE", f";Z:{fmt(third_z)}",

@@ -14,7 +14,8 @@ Python 3 and Bash are required. No Python packages are needed.
 ```
 
 The input can also be an existing `.xcode` file. The output ends with
-`;End of Gcode` and uses CRLF line endings. If Orca's first bed-contact layer
+`;End of Gcode`, retains the `;LAYER_COUNT` marker expected by X-MAKER, and
+uses CRLF line endings. If Orca's first bed-contact layer
 does not contain a recognizable dense parallel support hatch, conversion
 stops with an error. Prints without an Orca raft are left unchanged by the
 Python step.
@@ -32,7 +33,9 @@ wide hatch on the bed, a diagonal support hatch above it, shifts later layers
 up by the increase in first-layer height, and retains the later Orca interface
 and model toolpaths. It also delays full fan speed until after the second
 raft layer. The shell script preserves the later nozzle and bed temperature
-commands.
+commands. Adjacent bed strokes are connected into one continuous extruded
+path where the connector stays inside the original raft footprint; a gap or
+hole triggers a retract and travel instead.
 
 These are **native-style** paths derived from the stock files, not a byte-for-
 byte copy of the X-PRINT slicer's geometry. Review the first two layers on
