@@ -112,6 +112,21 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual(output, altered)
         self.assertIn("left unchanged", report)
 
+    def test_raft_uses_verified_50_degree_startup_and_keeps_later_bed_command(self):
+        altered = self.original.copy()
+        for old, new in (("M140 S50", "M140 S60"),
+                         ("M190 S50", "M190 S60")):
+            altered[altered.index(old)] = new
+        output, report = convert(altered)
+        first = output.index(";LAYER_CHANGE")
+        self.assertIn("M140 S50", output[:first])
+        self.assertIn("M190 S50", output[:first])
+        self.assertNotIn("M190 S60", output[:first])
+        source_first = altered.index(";LAYER_CHANGE")
+        self.assertEqual([line for line in output[first:] if line.startswith("M140 ")],
+                         [line for line in altered[source_first:] if line.startswith("M140 ")])
+        self.assertIn("50 C first-layer bed wait", report)
+
     def test_curved_nonparallel_raft_is_converted(self):
         source = (ROOT / "111.xcode").read_text().splitlines()
         output, report = convert(source)

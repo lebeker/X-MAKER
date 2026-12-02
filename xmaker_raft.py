@@ -251,7 +251,16 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     third_z = second_z + original_third_gap
     later_shift = third_z - original_third_z
 
-    out = lines[:first]
+    out = lines[:first].copy()
+    # The verified moving coin and both stock PLA examples use a 50 C bed.
+    # Orca's 60 C wait can keep the printer in its reported "printing" state
+    # before any purge or raft move. Use the native PLA raft startup target.
+    for command in ("M140", "M190"):
+        positions = [i for i, line in enumerate(out)
+                     if re.fullmatch(rf"{command} S{NUMBER}", line)]
+        if len(positions) != 1:
+            raise ValueError(f"expected one startup {command} bed command")
+        out[positions[0]] = f"{command} S50"
     out.extend([
         ";LAYER_CHANGE", f";Z:{fmt(height)}", f";HEIGHT:{fmt(height)}",
         ";BEFORE_LAYER_CHANGE", f";{fmt(height)}", ";G92 E0", "",
@@ -300,7 +309,7 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
         elif line.startswith(";Volume used:"):
             old = int(line.split(":", 1)[1])
             out[index] = f";Volume used:{max(0, round(old + filament_delta * 2.405))}"
-    return out, (f"Converted raft: {len(base)} wide bed strokes, "
+    return out, (f"Converted raft (50 C first-layer bed wait): {len(base)} wide bed strokes, "
                  f"{len(support)} diagonal support strokes, "
                  f"later layers Z +{fmt(later_shift)} mm")
 
@@ -321,10 +330,10 @@ def main() -> None:
         marker = re.search(rb"(?m)^;LAYER_CHANGE(?:\r?\n|$)", raw_source)
         if marker is None:
             raise ValueError("could not locate first layer in source bytes")
-        # Preserve the image, header, startup commands, blank lines, and their
-        # exact line endings. Only the two usage estimates change in the prefix.
+        # Preserve the image, header, blank lines, and their exact line endings.
+        # Change only the usage estimates and the native PLA bed startup target.
         prefix = raw_source[:marker.start()]
-        for key in (";Filament used:", ";Volume used:"):
+        for key in (";Filament used:", ";Volume used:", "M140 S", "M190 S"):
             updated = next((line for line in converted[:first]
                             if line.startswith(key)), None)
             if updated is not None:
