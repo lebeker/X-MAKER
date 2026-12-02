@@ -30,7 +30,7 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual([self.converted[i + 1] for i in markers[:3]],
                          [";Z:0.4", ";Z:0.7", ";Z:1"])
         first_layer = self.converted[markers[0]:markers[1]]
-        self.assertEqual(sum(line.startswith("W0 X") for line in first_layer), 1)
+        self.assertLessEqual(sum(line.startswith("W0 X") for line in first_layer), 4)
         expected = [(0.26608, 600), (0.0998, 1500)]
         for layer, (flow, feed) in enumerate(expected):
             block = self.converted[markers[layer]:markers[layer + 1]]
@@ -59,6 +59,22 @@ class RaftConversionTests(unittest.TestCase):
         output, report = convert(altered)
         self.assertEqual(output, altered)
         self.assertIn("left unchanged", report)
+
+    def test_curved_nonparallel_raft_is_converted(self):
+        source = (ROOT / "111.xcode").read_text().splitlines()
+        output, report = convert(source)
+        self.assertIn("Converted raft", report)
+        markers = [i for i, line in enumerate(output) if line == ";LAYER_CHANGE"]
+        self.assertEqual([output[i + 1] for i in markers[:4]],
+                         [";Z:0.4", ";Z:0.7", ";Z:0.9", ";Z:1.1"])
+        self.assertEqual(sum(line.startswith(";LAYER_COUNT:") for line in output), 1)
+        self.assertIn(";XMAKER_RAFT_BASE: wide hatch", output)
+        self.assertIn(";XMAKER_RAFT_SUPPORT: diagonal crosshatch", output)
+        before, _ = segments(output[:markers[0]])
+        through_first, _ = segments(output[:markers[1]])
+        first_layer = through_first[len(before):]
+        x_values = [x for seg in first_layer for x, _ in (seg.start, seg.end)]
+        self.assertGreater(max(x_values) - min(x_values), 30)
 
     def test_shell_pipeline_keeps_required_xcode_markers(self):
         with tempfile.TemporaryDirectory() as directory:

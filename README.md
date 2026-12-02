@@ -15,10 +15,10 @@ Python 3 and Bash are required. No Python packages are needed.
 
 The input can also be an existing `.xcode` file. The output ends with
 `;End of Gcode`, retains the `;LAYER_COUNT` marker expected by X-MAKER, and
-uses CRLF line endings. If Orca's first bed-contact layer
-does not contain a recognizable dense parallel support hatch, conversion
-stops with an error. Prints without an Orca raft are left unchanged by the
-Python step.
+uses CRLF line endings. The converter builds the raft footprint from all
+extruded paths in Orca's first support layer, including curved paths. It
+stops with an error if that footprint cannot be rasterized or covered safely.
+Prints without an Orca raft are left unchanged by the Python step.
 
 ## What changes
 
@@ -28,7 +28,7 @@ second raft layer uses approximately **0.0998 mm/mm** at **25 mm/s** with
 diagonal hatching. Orca's coin example had a thin **Z 0.2 mm** first support
 layer and a sparse horizontal second layer.
 
-`xmaker_raft.py` samples the existing first-layer footprint. It generates a
+`xmaker_raft.py` rasterizes the existing first-layer footprint. It generates a
 wide hatch on the bed, a diagonal support hatch above it, shifts later layers
 up by the increase in first-layer height, and retains the later Orca interface
 and model toolpaths. It also delays full fan speed until after the second
@@ -48,4 +48,5 @@ been physically verified in this repository.
 python3 -m unittest discover -s tests -v
 ```
 
-The tests use the stock X-MAKER example and the earlier coin file as fixtures.
+The tests use a stock X-MAKER example, the earlier coin file, and a distinct
+model with thousands of short curved first-layer segments.
