@@ -6,6 +6,8 @@ Raft replacement runs by default when the input contains five separate Orca
 raft layers. The raft has printed firmly with multiple objects on the user's
 printer. The first model layer in that run was too high above the raft, so the
 default model gap has been reduced for the next physical check.
+Orca may put a support-only layer between its raft and the first model walls;
+that layer is retained while the five raft layers are replaced.
 
 ## Use
 

@@ -182,6 +182,41 @@ class RaftConversionTests(unittest.TestCase):
         self.assertEqual(output, source)
         self.assertIn("left unchanged", report)
 
+    def test_support_only_layer_after_raft_is_preserved(self):
+        source = self.original.copy()
+        marks = [i for i, line in enumerate(source) if line == ";LAYER_CHANGE"]
+        for i in range(marks[5], marks[6]):
+            if source[i].startswith(";TYPE:"):
+                source[i] = ";TYPE:Support"
+        # A support-only layer can start 0.2 mm after the last Orca raft layer.
+        for i in range(marks[5], len(source)):
+            line = source[i]
+            if line.startswith(";Z:"):
+                source[i] = f";Z:{float(line[3:]) - 0.2:g}"
+            elif re.fullmatch(r";-?(?:\d+(?:\.\d*)?|\.\d+)", line):
+                source[i] = f";{float(line[1:]) - 0.2:g}"
+            elif line.startswith(("K1 ", "W0 ")):
+                source[i] = re.sub(r"(?<!\S)Z(-?(?:\d+(?:\.\d*)?|\.\d+))",
+                                   lambda match: f"Z{float(match.group(1)) - 0.2:g}", line)
+        source[marks[5] + 2] = ";HEIGHT:0.2"
+        converted, report = convert(source)
+        converted_marks = [i for i, line in enumerate(converted)
+                           if line == ";LAYER_CHANGE"]
+        self.assertIn("Converted five raft layers", report)
+        self.assertEqual([converted[i + 1] for i in converted_marks[:6]],
+                         [";Z:0.4", ";Z:0.7", ";Z:0.92", ";Z:1.14",
+                          ";Z:1.4", ";Z:1.6"])
+        self.assertIn(";TYPE:Support",
+                      converted[converted_marks[4]:converted_marks[5]])
+        first_block = converted[converted_marks[0]:converted_marks[1]]
+        first_strokes, _ = segments(converted[:converted_marks[1]])
+        purge_strokes, _ = segments(converted[:converted_marks[0]])
+        first_stroke = first_strokes[len(purge_strokes)]
+        self.assertGreater(first_stroke.length, 5)
+        self.assertAlmostEqual(first_stroke.extrusion / first_stroke.length,
+                               0.26608, places=4)
+        self.assertEqual(first_block[1], ";Z:0.4")
+
     def test_existing_printed_base_is_kept_when_rebuilding_release_surface(self):
         old_marks = [i for i, line in enumerate(self.original)
                      if line == ";LAYER_CHANGE"]

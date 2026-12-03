@@ -219,9 +219,12 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     model_start = markers[5]
     model_end = markers[6] if len(markers) > 6 else len(lines)
     model_block = lines[model_start:model_end]
+    # Orca may print a support-only layer immediately after the five raft
+    # layers. Preserve it as the first post-raft layer and shift later model
+    # layers with it. Require model geometry somewhere later in the file.
     if not any(line.startswith(";TYPE:") and line not in raft_types
-               for line in model_block):
-        return lines, "No model layer after the five-layer raft; left unchanged"
+               for line in lines[model_start:]):
+        return lines, "No model geometry after the five-layer raft; left unchanged"
     layer_count = next((line for line in first_block
                         if line.startswith(";LAYER_COUNT:")), None)
     if layer_count is None:
@@ -265,7 +268,7 @@ def convert(lines: list[str], *, height: float = 0.4, pitch: float = 1.5,
     if keep_printed_base and not math.isclose(original_z[1], 0.7, abs_tol=0.02):
         raise ValueError("existing raft base does not match the X-MAKER Z pattern")
     if (any(not 0.15 <= b - a <= 0.4 for a, b in zip(original_z, original_z[1:]))
-            or not 0.3 <= original_model_z - original_z[-1] <= 0.6):
+            or not 0.15 <= original_model_z - original_z[-1] <= 0.6):
         raise ValueError("unexpected Orca raft layer spacing")
     native_z = [height, 0.7, 0.92, 1.14]
     native_model_z = native_z[-1] + MODEL_RELEASE_GAP
